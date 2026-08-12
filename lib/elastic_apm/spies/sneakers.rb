@@ -52,7 +52,11 @@ module ElasticAPM
         def call(deserialized_msg, delivery_info, metadata, handler)
           transaction =
             ElasticAPM.start_transaction(
-              delivery_info.consumer.queue.name,
+              # `Bunny::Consumer#queue` holds either a `Bunny::Queue` or the
+              # queue name as a `String`. Consumers recovered after a network
+              # failure carry the latter, because Bunny rebuilds them from the
+              # recorded queue name. `#queue_name` normalizes both forms.
+              delivery_info.consumer.queue_name,
               'Sneakers'
             )
 

@@ -39,19 +39,29 @@ if queue_gem_bundled
         end
       end
 
+      # Mirrors `Bunny::Consumer`, which holds either a `Bunny::Queue` or the
+      # queue name as a `String` and normalizes the two in `#queue_name`.
       class MockConsumer
-        def queue
-          MockQueue.new
+        def initialize(queue = MockQueue.new)
+          @queue = queue
+        end
+
+        attr_reader :queue
+
+        def queue_name
+          @queue.respond_to?(:name) ? @queue.name : @queue
         end
       end
 
       class MockDeliveryInfo
-        def routing_key
-          'r1234'
+        def initialize(consumer = MockConsumer.new)
+          @consumer = consumer
         end
 
-        def consumer
-          MockConsumer.new
+        attr_reader :consumer
+
+        def routing_key
+          'r1234'
         end
       end
 
@@ -98,6 +108,24 @@ if queue_gem_bundled
 
         label, = transaction.context.labels
         expect(label[:routing_key]).to eq 'r1234'
+      end
+
+      it 'names the transaction after a consumer recovered from a network failure' do
+        # Bunny rebuilds consumers from the recorded queue name when it recovers
+        # them, so `#queue` is a String rather than a `Bunny::Queue`.
+        delivery_info = MockDeliveryInfo.new(MockConsumer.new('q1'))
+
+        with_agent do
+          worker = TestWorker.new
+          worker.process_work(delivery_info, nil, nil, nil)
+        end
+
+        expect(@intercepted.errors).to be_empty
+
+        transaction, = @intercepted.transactions
+
+        expect(transaction.name).to eq 'q1'
+        expect(transaction.result).to eq :success
       end
 
       it 'reports errors' do
